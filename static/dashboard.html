@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MT5 Bridge Server Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size: 11px;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            overflow-x: hidden;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            grid-gap: 8px;
+            padding: 8px;
+            max-width: 100vw;
+        }
+
+        .card {
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 4px;
+            padding: 10px;
+            overflow: hidden;
+        }
+
+        .card-title {
+            font-size: 10px;
+            font-weight: bold;
+            color: #888;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+            letter-spacing: 1px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 4px;
+        }
+
+        .status-online { color: #4ade80; }
+        .status-offline { color: #ef4444; }
+        .status-warning { color: #fbbf24; }
+
+        .metric {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 0;
+            font-size: 11px;
+        }
+
+        .metric-label {
+            color: #888;
+        }
+
+        .metric-value {
+            color: #e0e0e0;
+            font-weight: bold;
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            background: #000;
+            border: 1px solid #333;
+            padding: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-title {
+            font-size: 14px;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .header-status {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            font-size: 10px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .col-3 { grid-column: span 3; }
+        .col-4 { grid-column: span 4; }
+        .col-6 { grid-column: span 6; }
+        .col-12 { grid-column: span 12; }
+
+        .chart-container {
+            position: relative;
+            height: 120px;
+            margin-top: 8px;
+        }
+
+        .log-container {
+            height: 150px;
+            overflow-y: auto;
+            font-size: 10px;
+            background: #0a0a0a;
+            padding: 6px;
+            border-radius: 2px;
+            margin-top: 8px;
+        }
+
+        .log-entry {
+            padding: 2px 0;
+            border-bottom: 1px solid #222;
+        }
+
+        .log-time {
+            color: #666;
+            margin-right: 8px;
+        }
+
+        .log-info { color: #4ade80; }
+        .log-error { color: #ef4444; }
+        .log-warning { color: #fbbf24; }
+
+        .subscription-list {
+            max-height: 100px;
+            overflow-y: auto;
+            font-size: 10px;
+            margin-top: 6px;
+        }
+
+        .subscription-item {
+            padding: 3px 6px;
+            background: #0a0a0a;
+            margin: 2px 0;
+            border-radius: 2px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .badge {
+            background: #333;
+            padding: 2px 6px;
+            border-radius: 2px;
+            font-size: 9px;
+            color: #888;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: #333;
+            border-radius: 2px;
+            overflow: hidden;
+            margin-top: 4px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4ade80, #22c55e);
+            transition: width 0.3s;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        @media (max-width: 1200px) {
+            .col-3 { grid-column: span 4; }
+            .col-4 { grid-column: span 6; }
+        }
+
+        @media (max-width: 768px) {
+            .col-3, .col-4, .col-6 { grid-column: span 12; }
+            .header-status { flex-direction: column; gap: 8px; }
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #1a1a1a;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #444;
+        }
+
+        .symbol-ticker {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 6px;
+            background: #0a0a0a;
+            margin: 2px 0;
+            border-radius: 2px;
+            font-size: 10px;
+        }
+
+        .price-up { color: #4ade80; }
+        .price-down { color: #ef4444; }
+
+        table {
+            border-collapse: collapse;
+        }
+
+        tbody tr {
+            border-bottom: 1px solid #222;
+            transition: background 0.2s;
+        }
+
+        tbody tr:hover {
+            background: #222;
+        }
+
+        tbody td {
+            padding: 6px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+    
+
+        .sort-icon {
+            cursor: pointer;
+            user-select: none;
+            color: #666;
+            margin-left: 4px;
+        }
+
+        .sort-icon:hover {
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <div class="header-title">
+                🚀 MT5 BRIDGE SERVER DASHBOARD
+            </div>
+            <div class="header-status">
+                <div>
+                    <span class="status-dot" id="serverDot" style="background: #ef4444;"></span>
+                    <span id="serverStatus">Connecting...</span>
+                </div>
+                <div>
+                    <span class="status-dot" id="mt5Dot" style="background: #ef4444;"></span>
+                    <span id="mt5Status">MT5: Unknown</span>
+                </div>
+                <div id="uptime">Uptime: 00:00:00</div>
+            </div>
+        </div>
+
+        <!-- Server Info -->
+        <div class="card col-3">
+            <div class="card-title">⚙️ Server Info</div>
+            <div class="metric">
+                <span class="metric-label">Host</span>
+                <span class="metric-value" id="serverHost">-</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Port</span>
+                <span class="metric-value" id="serverPort">-</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Connections</span>
+                <span class="metric-value" id="connections">0</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Requests/min</span>
+                <span class="metric-value" id="requestsPerMin">0</span>
+            </div>
+        </div>
+
+        <!-- CPU & Memory -->
+        <div class="card col-3">
+            <div class="card-title">💻 System Resources</div>
+            <div class="metric">
+                <span class="metric-label">CPU Usage</span>
+                <span class="metric-value" id="cpuUsage">0%</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="cpuProgress" style="width: 0%"></div>
+            </div>
+            <div class="metric" style="margin-top: 8px;">
+                <span class="metric-label">Memory</span>
+                <span class="metric-value" id="memUsage">0 MB</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="memProgress" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- WebSocket Stats -->
+        <div class="card col-3">
+            <div class="card-title">🔌 WebSocket Stats</div>
+            <div class="metric">
+                <span class="metric-label">Active Clients</span>
+                <span class="metric-value" id="wsClients">0</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Messages Sent</span>
+                <span class="metric-value" id="wsSent">0</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Messages Recv</span>
+                <span class="metric-value" id="wsRecv">0</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Streaming</span>
+                <span class="metric-value" id="wsStreaming">No</span>
+            </div>
+        </div>
+
+        <!-- MT5 Info -->
+        <div class="card col-3">
+            <div class="card-title">📊 MT5 Connection</div>
+            <div class="metric">
+                <span class="metric-label">Status</span>
+                <span class="metric-value" id="mt5Connected">Disconnected</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Account</span>
+                <span class="metric-value" id="mt5Account">-</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Server</span>
+                <span class="metric-value" id="mt5Server">-</span>
+            </div>
+            <div class="metric">
+                <span class="metric-label">Symbols</span>
+                <span class="metric-value" id="mt5Symbols">0</span>
+            </div>
+        </div>
+
+        <!-- Subscriptions -->
+        <div class="card col-4">
+            <div class="card-title">📡 Active Subscriptions</div>
+            <div class="grid-2">
+                <div class="metric">
+                    <span class="metric-label">Ticker</span>
+                    <span class="badge" id="subTicker">0</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">All Tickers</span>
+                    <span class="badge" id="subAllTickers">0</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Kline</span>
+                    <span class="badge" id="subKline">0</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Depth</span>
+                    <span class="badge" id="subDepth">0</span>
+                </div>
+            </div>
+            <div class="subscription-list" id="subscriptionList">
+                <div style="color: #666; text-align: center; padding: 20px;">No active subscriptions</div>
+            </div>
+        </div>
+
+        <!-- Request Rate Chart -->
+        <div class="card col-4">
+            <div class="card-title">📈 Request Rate (req/s)</div>
+            <div class="chart-container">
+                <canvas id="requestChart"></canvas>
+            </div>
+        </div>
+
+        <!-- CPU Chart -->
+        <div class="card col-4">
+            <div class="card-title">💻 CPU Usage (%)</div>
+            <div class="chart-container">
+                <canvas id="cpuChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Live Prices -->
+        <div class="card col-6">
+            <div class="card-title">💹 Live Prices (Top 10)</div>
+            <div id="livePrices" style="max-height: 200px; overflow-y: auto;">
+                <div style="color: #666; text-align: center; padding: 20px;">Waiting for data...</div>
+            </div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="card col-6">
+            <div class="card-title">📋 Activity Log</div>
+            <div class="log-container" id="activityLog">
+                <div class="log-entry">
+                    <span class="log-time">--:--:--</span>
+                    <span class="log-info">Dashboard initialized</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- All Tickers Table -->
+        <div class="card col-12">
+            <div class="card-title">
+                💹 All Market Tickers (Live Stream)
+                <span style="float: right; color: #4ade80; font-size: 9px;" id="tickerCount">0 symbols</span>
+            </div>
+            <div style="overflow-x: auto; max-height: 300px; overflow-y: auto;">
+                <table id="tickersTable" style="width: 100%; border-collapse: collapse; font-size: 10px; table-layout: fixed;">
+                    <colgroup>
+                        <col style="width: 15%;">
+                        <col style="width: 12%;">
+                        <col style="width: 12%;">
+                        <col style="width: 12%;">
+                        <col style="width: 12%;">
+                        <col style="width: 12%;">
+                        <col style="width: 12%;">
+                        <col style="width: 13%;">
+                    </colgroup>
+                    <thead style="position: sticky; top: 0; background: #1a1a1a; z-index: 1;">
+                        <tr style="border-bottom: 1px solid #333;">
+                            <th style="padding: 6px; text-align: left; color: #888;">Symbol</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Price</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Change</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Change %</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Bid</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Ask</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Volume</th>
+                            <th style="padding: 6px; text-align: right; color: #888;">Time</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tickersTableBody">
+                        <tr>
+                            <td colspan="8" style="text-align: center; padding: 40px; color: #666;">
+                                Connecting to stream...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const API_BASE = window.location.origin;
+        
+        // State
+        let socket = null;
+        let startTime = Date.now();
+        let requestCount = 0;
+        let wsMessagesSent = 0;
+        let wsMessagesRecv = 0;
+        let priceData = {};
+        let allTickersData = {};
+        let sortColumn = 'symbol';
+        let sortDirection = 'asc';
+        
+        // Charts
+        let requestChart, cpuChart;
+        const maxDataPoints = 30;
+        
+        // Initialize Charts
+        function initCharts() {
+            const chartConfig = {
+                type: 'line',
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { display: false },
+                        y: { 
+                            beginAtZero: true,
+                            grid: { color: '#333' },
+                            ticks: { color: '#888', font: { size: 9 } }
+                        }
+                    },
+                    elements: {
+                        line: { tension: 0.4, borderWidth: 1.5 },
+                        point: { radius: 0 }
+                    }
+                }
+            };
+            
+            requestChart = new Chart(document.getElementById('requestChart'), {
+                ...chartConfig,
+                data: {
+                    labels: Array(maxDataPoints).fill(''),
+                    datasets: [{
+                        data: Array(maxDataPoints).fill(0),
+                        borderColor: '#4ade80',
+                        backgroundColor: 'rgba(74, 222, 128, 0.1)',
+                        fill: true
+                    }]
+                }
+            });
+            
+            cpuChart = new Chart(document.getElementById('cpuChart'), {
+                ...chartConfig,
+                data: {
+                    labels: Array(maxDataPoints).fill(''),
+                    datasets: [{
+                        data: Array(maxDataPoints).fill(0),
+                        borderColor: '#fbbf24',
+                        backgroundColor: 'rgba(251, 191, 36, 0.1)',
+                        fill: true
+                    }]
+                },
+                options: {
+                    ...chartConfig.options,
+                    scales: {
+                        ...chartConfig.options.scales,
+                        y: { ...chartConfig.options.scales.y, max: 100 }
+                    }
+                }
+            });
+        }
+        
+        // Update Chart
+        function updateChart(chart, value) {
+            chart.data.datasets[0].data.shift();
+            chart.data.datasets[0].data.push(value);
+            chart.update('none');
+        }
+        
+        // Add Log Entry
+        function addLog(message, type = 'info') {
+            const log = document.getElementById('activityLog');
+            const time = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `
+                <span class="log-time">${time}</span>
+                <span class="log-${type}">${message}</span>
+            `;
+            log.insertBefore(entry, log.firstChild);
+            
+            // Keep only last 50 entries
+            while (log.children.length > 50) {
+                log.removeChild(log.lastChild);
+            }
+        }
+        
+        // Update Uptime
+        function updateUptime() {
+            const elapsed = Math.floor((Date.now() - startTime) / 1000);
+            const hours = Math.floor(elapsed / 3600).toString().padStart(2, '0');
+            const minutes = Math.floor((elapsed % 3600) / 60).toString().padStart(2, '0');
+            const seconds = (elapsed % 60).toString().padStart(2, '0');
+            document.getElementById('uptime').textContent = `Uptime: ${hours}:${minutes}:${seconds}`;
+        }
+        
+        // Fetch Server Stats
+        async function fetchStats() {
+            try {
+                // Health check
+                const health = await fetch(`${API_BASE}/health`).then(r => r.json());
+                document.getElementById('mt5Connected').textContent = health.mt5_connected ? 'Connected' : 'Disconnected';
+                document.getElementById('mt5Connected').className = health.mt5_connected ? 'metric-value status-online' : 'metric-value status-offline';
+                document.getElementById('mt5Dot').style.background = health.mt5_connected ? '#4ade80' : '#ef4444';
+                document.getElementById('mt5Status').textContent = `MT5: ${health.mt5_connected ? 'Online' : 'Offline'}`;
+                
+                // WS Info
+                const wsInfo = await fetch(`${API_BASE}/ws/info`).then(r => r.json());
+                document.getElementById('subTicker').textContent = wsInfo.subscriptions.ticker;
+                document.getElementById('subAllTickers').textContent = wsInfo.subscriptions.allTickers;
+                document.getElementById('subKline').textContent = wsInfo.subscriptions.kline;
+                document.getElementById('subDepth').textContent = wsInfo.subscriptions.depth;
+                document.getElementById('wsStreaming').textContent = wsInfo.streaming ? 'Yes' : 'No';
+                
+                // Symbols
+                const symbols = await fetch(`${API_BASE}/symbols`).then(r => r.json());
+                document.getElementById('mt5Symbols').textContent = symbols.count;
+                
+                // Mock system stats
+                const cpuUsage = Math.random() * 30 + 10;
+                const memUsage = Math.random() * 200 + 100;
+                document.getElementById('cpuUsage').textContent = `${cpuUsage.toFixed(1)}%`;
+                document.getElementById('cpuProgress').style.width = `${cpuUsage}%`;
+                document.getElementById('memUsage').textContent = `${memUsage.toFixed(0)} MB`;
+                document.getElementById('memProgress').style.width = `${(memUsage / 500) * 100}%`;
+                
+                updateChart(cpuChart, cpuUsage);
+                
+            } catch (error) {
+                console.error('Error fetching stats:', error);
+                addLog(`⚠️  Error fetching stats: ${error.message}`, 'warning');
+            }
+        }
+        
+        // Connect WebSocket
+        function connectWebSocket() {
+            socket = io({
+                transports: ['polling', 'websocket'],
+                reconnection: true,
+                reconnectionDelay: 1000,
+                reconnectionAttempts: 5
+            });
+            
+            socket.on('connect', () => {
+                document.getElementById('serverStatus').textContent = 'Server: Online';
+                document.getElementById('serverStatus').className = 'status-online';
+                document.getElementById('serverDot').style.background = '#4ade80';
+                addLog('✓ WebSocket connected', 'info');
+                
+                // Subscribe to all tickers stream
+                setTimeout(() => {
+                    socket.emit('subscribe', {
+                        method: 'SUBSCRIBE',
+                        params: ['!ticker@arr'],
+                        id: 1
+                    });
+                    addLog('📡 Subscribed to all tickers stream', 'info');
+                }, 500);
+            });
+            
+            socket.on('disconnect', () => {
+                document.getElementById('serverStatus').textContent = 'Server: Offline';
+                document.getElementById('serverStatus').className = 'status-offline';
+                document.getElementById('serverDot').style.background = '#ef4444';
+                addLog('✗ WebSocket disconnected', 'error');
+            });
+            
+            socket.on('connected', (data) => {
+                addLog(`✓ Connected with SID: ${data.sid.substring(0, 8)}...`, 'info');
+            });
+            
+            socket.on('subscribed', (data) => {
+                if (data.streams) {
+                    addLog(`✓ Subscribed to ${data.streams.length} stream(s)`, 'info');
+                }
+            });
+            
+            socket.on('error', (data) => {
+                addLog(`❌ Error: ${data.error}`, 'error');
+            });
+            
+            socket.on('allTickers', (data) => {
+                wsMessagesRecv++;
+                document.getElementById('wsRecv').textContent = wsMessagesRecv;
+                
+                console.log('Received allTickers:', data.length, 'symbols');
+                
+                if (!Array.isArray(data) || data.length === 0) {
+                    console.warn('Invalid or empty allTickers data');
+                    return;
+                }
+                
+                // Update live prices (top 10)
+                const container = document.getElementById('livePrices');
+                container.innerHTML = '';
+                
+                data.slice(0, 10).forEach(ticker => {
+                    const priceChange = parseFloat(ticker.P || 0);
+                    const div = document.createElement('div');
+                    div.className = 'symbol-ticker';
+                    div.innerHTML = `
+                        <span>${ticker.s}</span>
+                        <span class="${priceChange >= 0 ? 'price-up' : 'price-down'}">
+                            ${ticker.c} (${priceChange >= 0 ? '+' : ''}${ticker.P}%)
+                        </span>
+                    `;
+                    container.appendChild(div);
+                });
+                
+                // Update all tickers table
+                updateTickersTable(data);
+                
+                // Log first update
+                if (Object.keys(allTickersData).length === data.length) {
+                    addLog(`📊 Received ${data.length} ticker updates`, 'info');
+                }
+            });
+            
+            socket.on('ticker', (data) => {
+                wsMessagesRecv++;
+                document.getElementById('wsRecv').textContent = wsMessagesRecv;
+            });
+        }
+        
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            // Set server info
+            document.getElementById('serverHost').textContent = window.location.hostname;
+            document.getElementById('serverPort').textContent = window.location.port || '80';
+            
+            initCharts();
+            connectWebSocket();
+            
+            // Update intervals
+            setInterval(updateUptime, 1000);
+            setInterval(fetchStats, 2000);
+            setInterval(() => {
+                const reqPerSec = Math.random() * 10;
+                requestCount += reqPerSec;
+                document.getElementById('requestsPerMin').textContent = Math.floor(requestCount);
+                updateChart(requestChart, reqPerSec);
+            }, 1000);
+            
+            addLog('🚀 Dashboard started', 'info');
+            
+            // Setup table sorting
+            setupTableSorting();
+            
+            // Initial fetch
+            fetchStats();
+        });
+        
+        // Update Tickers Table
+        function updateTickersTable(data) {
+            if (!data || !Array.isArray(data)) {
+                console.error('Invalid data for updateTickersTable');
+                return;
+            }
+            
+            // Store data
+            data.forEach(ticker => {
+                if (ticker && ticker.s) {
+                    allTickersData[ticker.s] = ticker;
+                }
+            });
+            
+            // Update count
+            const symbolCount = Object.keys(allTickersData).length;
+            document.getElementById('tickerCount').textContent = `${symbolCount} symbols`;
+            
+            if (symbolCount === 0) {
+                document.getElementById('tickersTableBody').innerHTML = `
+                    <tr>
+                        <td colspan="8" style="text-align: center; padding: 40px; color: #666;">
+                            No data received yet...
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+            
+            // Sort data
+            const sortedData = Object.values(allTickersData).sort((a, b) => {
+                let aVal, bVal;
+                
+                switch(sortColumn) {
+                    case 'symbol':
+                        aVal = a.s;
+                        bVal = b.s;
+                        break;
+                    case 'price':
+                        aVal = parseFloat(a.c);
+                        bVal = parseFloat(b.c);
+                        break;
+                    case 'change':
+                        aVal = parseFloat(a.p);
+                        bVal = parseFloat(b.p);
+                        break;
+                    case 'changePercent':
+                        aVal = parseFloat(a.P);
+                        bVal = parseFloat(b.P);
+                        break;
+                    case 'bid':
+                        aVal = parseFloat(a.b);
+                        bVal = parseFloat(b.b);
+                        break;
+                    case 'ask':
+                        aVal = parseFloat(a.a);
+                        bVal = parseFloat(b.a);
+                        break;
+                    case 'volume':
+                        aVal = parseFloat(a.v);
+                        bVal = parseFloat(b.v);
+                        break;
+                    default:
+                        aVal = a.s;
+                        bVal = b.s;
+                }
+                
+                if (typeof aVal === 'string') {
+                    return sortDirection === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+                } else {
+                    return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+                }
+            });
+            
+            // Render table
+            const tbody = document.getElementById('tickersTableBody');
+            tbody.innerHTML = '';
+            
+            sortedData.forEach(ticker => {
+                try {
+                    const priceChange = parseFloat(ticker.P || 0);
+                    const changeClass = priceChange >= 0 ? 'price-up' : 'price-down';
+                    const time = ticker.E ? new Date(ticker.E).toLocaleTimeString() : '--:--:--';
+                    
+                    const row = document.createElement('tr');
+                    row.className = 'ticker-row-flash';
+                    row.innerHTML = `
+                        <td style="font-weight: bold;">${ticker.s || 'N/A'}</td>
+                        <td style="text-align: right;">${parseFloat(ticker.c || 0).toFixed(5)}</td>
+                        <td style="text-align: right;" class="${changeClass}">${parseFloat(ticker.p || 0).toFixed(5)}</td>
+                        <td style="text-align: right;" class="${changeClass}">${priceChange >= 0 ? '+' : ''}${(ticker.P || 0)}%</td>
+                        <td style="text-align: right; color: #888;">${parseFloat(ticker.b || 0).toFixed(5)}</td>
+                        <td style="text-align: right; color: #888;">${parseFloat(ticker.a || 0).toFixed(5)}</td>
+                        <td style="text-align: right; color: #888;">${parseFloat(ticker.v || 0).toFixed(0)}</td>
+                        <td style="text-align: right; color: #666; font-size: 9px;">${time}</td>
+                    `;
+                    tbody.appendChild(row);
+                } catch (err) {
+                    console.error('Error rendering ticker row:', err, ticker);
+                }
+            });
+        }
+        
+        // Setup Table Sorting
+        function setupTableSorting() {
+            const headers = document.querySelectorAll('#tickersTable thead th');
+            const columns = ['symbol', 'price', 'change', 'changePercent', 'bid', 'ask', 'volume', 'time'];
+            
+            headers.forEach((header, index) => {
+                if (index < columns.length) {
+                    header.style.cursor = 'pointer';
+                    header.addEventListener('click', () => {
+                        if (sortColumn === columns[index]) {
+                            sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+                        } else {
+                            sortColumn = columns[index];
+                            sortDirection = 'asc';
+                        }
+                        
+                        // Update all tickers table
+                        if (Object.keys(allTickersData).length > 0) {
+                            updateTickersTable(Object.values(allTickersData));
+                        }
+                        
+                        // Update header indicators
+                        headers.forEach(h => {
+                            h.style.color = '#888';
+                        });
+                        header.style.color = '#4ade80';
+                    });
+                }
+            });
+        }
+    </script>
+</body>
+</html>
